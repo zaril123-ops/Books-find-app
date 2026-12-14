@@ -48,7 +48,7 @@ def send_email(subject, html_body, attach_backups=True):
                 except Exception:
                     pass
 
-    with smtplib.SMTP_SSL("stmp.gmail.com", 465, timeout=15) as server:
+    with smtplib.SMTP_SSL("smtp" + "." + "gmail.com", 465, timeout=15) as server:
         server.login(GMAIL_USER, GMAIL_APP_PASS)
         server.sendmail(GMAIL_USER, TARGET_EMAIL, msg.as_string())
 
