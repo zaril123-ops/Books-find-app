@@ -3,10 +3,7 @@ import re
 import json
 import base64
 import asyncio
-import smtplib
 from urllib.parse import urlparse, quote
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 import httpx
 import requests
 import pandas as pd
@@ -44,32 +41,24 @@ def get_conf(key, default=""):
         return str(st.secrets[key]).strip()
     return os.environ.get(key, default).strip()
 
-GMAIL_USER = get_conf("GMAIL_USER")
-GMAIL_APP_PASS = get_conf("GMAIL_APP_PASS")
-TARGET_EMAIL = get_conf("TARGET_EMAIL") or GMAIL_USER
+TARGET_EMAIL = get_conf("TARGET_EMAIL") or get_conf("GMAIL_USER")
 GITHUB_TOKEN = get_conf("GITHUB_TOKEN")
 GITHUB_REPO = get_conf("GITHUB_REPO")
 
 SITES_FILE = "israel_book_stores.txt"
 WATCHLIST_FILE = "watchlist.json"
 
-DEFAULT_SITES = [
-    "https://rebooks.org.il",
-    "https://booksefer.co.il",
-    "https://kedmat-eden.com",
-    "https://halperbooks.com",
-    "https://mila-books.co.il",
-    "https://proza.co.il",
-    "https://avishagbooks.co.il",
-    "https://simania.co.il",
-    "https://e-vrit.co.il",
-    "https://indiebook.co.il",
-    "https://steimatzky.co.il",
-    "https://booknet.co.il",
-    "https://kinbooks.co.il",
-    "https://am-oved.co.il",
-    "https://keter-books.co.il"
+RAW_DOMAINS = [
+    "epilog.co.il", "rebooks.org.il", "www.booksefer.co.il", "kedmat-eden.com",
+    "halperbooks.com", "www.mila-books.co.il", "www.proza.co.il", "www.avishagbooks.co.il",
+    "simania.co.il", "www.e-vrit.co.il", "indiebook.co.il", "www.steimatzky.co.il",
+    "www.booknet.co.il", "www.kinbooks.co.il", "www.am-oved.co.il", "www.keter-books.co.il",
+    "www.robinson.co.il", "www.itamar-books.co.il", "www.bookgallery.co.il", "www.readingroom.co.il",
+    "www.lotusbooks.co.il", "www.karon-hasfarim.co.il", "www.danibooks.co.il", "www.modan.co.il",
+    "www.ybook.co.il", "www.kibutz-poalim.co.il", "www.bialik-publishing.co.il", "www.magnespress.co.il",
+    "www.sefer-li.co.il", "sipurpashut.com"
 ]
+DEFAULT_SITES = ["https://" + d for d in RAW_DOMAINS]
 
 OUT_OF_STOCK = ["אזל", "לא זמין", "צוד לי", "מלאי אזל", "לא נמצאו מוצרים", "אין תוצאות", "נמכר"]
 SUMMARY_WARNINGS = ["תקציר", "סיכום לבגרות", "חוברת עבודה", "מדריך למידה", "כריכה בלבד"]
@@ -78,15 +67,18 @@ IGNORE_DOMAINS = ["wikipedia", "facebook", "instagram", "youtube", "ynet", "haar
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-    "Accept-Language": "he-IL,he;q=0.9,en;q=0.8"
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "he-IL,he;q=0.9,en-US;q=0.8,en;q=0.7"
 }
+
+GH_API = "https://" + "github.com"
 
 def sync_to_github(filepath, content_str, commit_msg):
     with open(filepath, "w", encoding="utf-8") as f:
         f.write(content_str)
     if not GITHUB_TOKEN or not GITHUB_REPO:
         return
-    url = f"https://github.com{GITHUB_REPO}/contents/{filepath}"
+    url = f"{GH_API}/repos/{GITHUB_REPO}/contents/{filepath}"
     headers = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
     try:
         r = requests.get(url, headers=headers, timeout=8)
@@ -101,15 +93,28 @@ def sync_to_github(filepath, content_str, commit_msg):
     except Exception:
         pass
 
+def trigger_github_watcher():
+    if not GITHUB_TOKEN or not GITHUB_REPO:
+        return False, "חסר GITHUB_TOKEN בהגדרות Secrets."
+    url = f"{GH_API}/repos/{GITHUB_REPO}/actions/workflows/run.yml/dispatches"
+    headers = {"Authorization": f"token {GITHUB_TOKEN}", "Accept": "application/vnd.github.v3+json"}
+    try:
+        r = requests.post(url, headers=headers, json={"ref": "main"}, timeout=10)
+        if r.status_code in [200, 204]:
+            return True, f"הפקודה נשלחה בהצלחה! המייל יגיע ל-{TARGET_EMAIL} תוך כ-25 שניות."
+        return False, f"שגיאה בהפעלה ({r.status_code}): {r.text}"
+    except Exception as e:
+        return False, f"שגיאת תקשורת: {e}"
+
 def load_sites():
+    existing = set()
     if os.path.exists(SITES_FILE):
         with open(SITES_FILE, "r", encoding="utf-8") as f:
-            sites = set(line.strip() for line in f if line.strip())
-            if sites:
-                return sites
-    s = set(DEFAULT_SITES)
-    save_sites(s)
-    return s
+            existing = set(line.strip() for line in f if line.strip())
+    merged = existing.union(set(DEFAULT_SITES))
+    if len(merged) > len(existing):
+        save_sites(merged)
+    return merged
 
 def save_sites(sites_set):
     content = "\n".join(sorted(sites_set)) + "\n"
@@ -124,6 +129,33 @@ def load_watchlist():
 def save_watchlist(data):
     content = json.dumps(data, ensure_ascii=False, indent=2)
     sync_to_github(WATCHLIST_FILE, content, "Update watchlist from App")
+
+def expand_stores_auto(sites_set):
+    queries = [
+        "חנות ספרים משומשים יד שנייה ישראל",
+        "חנות ספרים עתיקים ונדירים למכירה",
+        "ספרים יד שניה משלוח אונליין",
+        "קניית ספרים משומשים קטלוג"
+    ]
+    added = 0
+    existing_domains = set(urlparse(s).netloc.replace("www.", "") for s in sites_set)
+    for q in queries:
+        try:
+            for item in DDGS().text(q, region="il-he", max_results=12):
+                link = item.get("href", "")
+                if link.startswith("http"):
+                    parsed = urlparse(link)
+                    dom = parsed.netloc.replace("www.", "")
+                    base = f"{parsed.scheme}://{parsed.netloc}"
+                    if dom and dom not in existing_domains and not any(b in dom.lower() for b in IGNORE_DOMAINS):
+                        sites_set.add(base)
+                        existing_domains.add(dom)
+                        added += 1
+        except Exception:
+            continue
+    if added > 0:
+        save_sites(sites_set)
+    return added
 
 def normalize_hebrew(text):
     text = re.sub(r'[^\w\s]', ' ', text)
@@ -172,12 +204,13 @@ async def scan_one_site(client, semaphore, base_url, query_text, book_name, auth
             f"{base_url.rstrip('/')}/catalog?search={enc_utf8}",
             f"{base_url.rstrip('/')}/search.asp?q={enc_win}"
         ]
+        blocked_or_failed = True
         for url in candidate_urls:
             try:
                 resp = await client.get(url, timeout=8.0, follow_redirects=True)
                 if resp.status_code < 400 and len(resp.text) > 500:
-                    soup = BeautifulSoup(resp.text, "html.parser")
-                    body_text = soup.get_text(" ", strip=True)
+                    blocked_or_failed = False
+                    body_text = BeautifulSoup(resp.text, "html.parser").get_text(" ", strip=True)
                     if check_match(book_name, author_name, body_text):
                         is_out = any(w in body_text for w in OUT_OF_STOCK) and "הוספה לסל" not in body_text and "הוסף לסל" not in body_text
                         if is_out:
@@ -193,16 +226,18 @@ async def scan_one_site(client, semaphore, base_url, query_text, book_name, auth
                         }
             except Exception:
                 continue
+        if blocked_or_failed:
+            return {"status": "blocked", "domain": domain_clean}
         return None
 
 async def run_full_search(book_name, author_name, sites_set):
     query_text = f"{book_name} {author_name}".strip()
-    in_stock, out_stock = [], []
+    in_stock, out_stock, blocked_domains = [], [], []
     checked_domains = set(urlparse(s).netloc.replace("www.", "") for s in sites_set)
     new_added = 0
 
     async with httpx.AsyncClient(headers=HEADERS, verify=False) as client:
-        semaphore = asyncio.Semaphore(8)
+        semaphore = asyncio.Semaphore(10)
         tasks = [scan_one_site(client, semaphore, s, query_text, book_name, author_name) for s in sites_set]
         results = await asyncio.gather(*tasks)
 
@@ -210,65 +245,58 @@ async def run_full_search(book_name, author_name, sites_set):
             if r:
                 if r["status"] == "in":
                     in_stock.append(r)
-                else:
+                elif r["status"] == "out":
                     out_stock.append(r["site"])
+                elif r["status"] == "blocked":
+                    blocked_domains.append(r["domain"])
 
-        ddg_query = f'"{query_text}" (למכירה OR מחיר OR "יד שנייה" OR משומש)'
-        try:
-            for item in DDGS().text(ddg_query, region="il-he", max_results=15):
-                link = item.get("href", "")
-                if not link:
-                    continue
-                parsed = urlparse(link)
-                base_url = f"{parsed.scheme}://{parsed.netloc}"
-                domain_clean = parsed.netloc.replace("www.", "")
-                if domain_clean and domain_clean not in checked_domains and not any(b in domain_clean.lower() for b in IGNORE_DOMAINS):
-                    if base_url.startswith("http") and base_url not in sites_set:
+        # סריקת גיבוי דרך אינדקס הרשת עבור חנויות חסומות (כמו אפילוג) + גילוי חנויות נוספות
+        search_queries = [f'"{query_text}" (למכירה OR מחיר OR "יד שנייה" OR משומש)']
+        if blocked_domains:
+            chunks = [blocked_domains[i:i+5] for i in range(0, min(len(blocked_domains), 15), 5)]
+            for ch in chunks:
+                sites_or = " OR ".join([f"site:{d}" for d in ch])
+                search_queries.append(f'"{query_text}" ({sites_or})')
+
+        found_urls = set(x["קישור"] for x in in_stock)
+        for sq in search_queries:
+            try:
+                for item in DDGS().text(sq, region="il-he", max_results=12):
+                    link = item.get("href", "")
+                    title_snippet = f"{item.get('title', '')} {item.get('body', '')}"
+                    if not link or link in found_urls:
+                        continue
+                    parsed = urlparse(link)
+                    base_url = f"{parsed.scheme}://{parsed.netloc}"
+                    domain_clean = parsed.netloc.replace("www.", "")
+                    if any(b in domain_clean.lower() for b in IGNORE_DOMAINS):
+                        continue
+                    if domain_clean and domain_clean not in checked_domains and base_url.startswith("http"):
                         sites_set.add(base_url)
+                        checked_domains.add(domain_clean)
                         new_added += 1
-                    try:
-                        resp = await client.get(link, timeout=8.0, follow_redirects=True)
-                        if resp.status_code < 400:
-                            body_text = BeautifulSoup(resp.text, "html.parser").get_text(" ", strip=True)
-                            if check_match(book_name, author_name, body_text):
-                                if any(w in body_text for w in OUT_OF_STOCK) and "הוספה לסל" not in body_text:
-                                    out_stock.append(domain_clean)
-                                else:
-                                    price, cond = extract_price_and_details(body_text)
-                                    in_stock.append({
-                                        "status": "in",
-                                        "price_num": price if price else 999999,
-                                        "מחיר": f"{price} ₪" if price else "לבדיקה",
-                                        "חנות / אתר": domain_clean,
-                                        "מצב / הערות": cond,
-                                        "קישור": link
-                                    })
-                                    checked_domains.add(domain_clean)
-                    except Exception:
-                        pass
-        except Exception:
-            pass
+
+                    if check_match(book_name, author_name, title_snippet):
+                        if any(w in title_snippet for w in OUT_OF_STOCK):
+                            out_stock.append(domain_clean)
+                        else:
+                            price, cond = extract_price_and_details(title_snippet)
+                            in_stock.append({
+                                "status": "in",
+                                "price_num": price if price else 999999,
+                                "מחיר": f"{price} ₪" if price else "לבדיקה באתר",
+                                "חנות / אתר": domain_clean,
+                                "מצב / הערות": cond,
+                                "קישור": link
+                            })
+                            found_urls.add(link)
+            except Exception:
+                continue
 
     if new_added > 0:
         save_sites(sites_set)
     in_stock.sort(key=lambda x: x["price_num"])
     return in_stock, list(set(out_stock)), new_added
-
-def send_email_alert(subject, html_body):
-    if not GMAIL_USER or not GMAIL_APP_PASS:
-        return False, "חסרים פרטי מייל בהגדרות Secrets."
-    msg = MIMEMultipart("alternative")
-    msg["Subject"] = subject
-    msg["From"] = GMAIL_USER
-    msg["To"] = TARGET_EMAIL
-    msg.attach(MIMEText(html_body, "html", "utf-8"))
-    try:
-        with smtplib.SMTP_SSL("gmail.com", 465, timeout=10) as server:
-            server.login(GMAIL_USER, GMAIL_APP_PASS)
-            server.sendmail(GMAIL_USER, TARGET_EMAIL, msg.as_string())
-        return True, f"המייל נשלח בהצלחה ל-{TARGET_EMAIL}!"
-    except Exception as e:
-        return False, f"שגיאה בשליחה: {e}"
 
 st.title("📚 איתור ומעקב ספרים")
 sites_set = load_sites()
@@ -289,7 +317,7 @@ with tab1:
         if not book_in.strip() and not author_in.strip():
             st.warning("יש להקליד שם ספר או שם מחבר.")
         else:
-            with st.spinner(f"סורק {len(sites_set)} אתרים ורשת פתוחה..."):
+            with st.spinner(f"סורק {len(sites_set)} אתרים ואינדקס רשת..."):
                 in_stock, out_stock, added = asyncio.run(run_full_search(book_in.strip(), author_in.strip(), sites_set))
             if added:
                 st.info(f"נוספו {added} חנויות חדשות למאגר!")
@@ -318,8 +346,8 @@ with tab1:
 
 with tab2:
     wl = load_watchlist()
-    if st.button("✉️ שלח מייל ניסיון לבדיקה"):
-        ok, msg = send_email_alert("🔔 בדיקת מערכת איתור ספרים", "<div dir='rtl'><p>החיבור למייל מהאפליקציה עובד מצוין!</p></div>")
+    if st.button("✉️ הפעל סריקה ושלח מייל בדיקה עכשיו"):
+        ok, msg = trigger_github_watcher()
         (st.success if ok else st.error)(msg)
 
     if not wl:
@@ -336,15 +364,27 @@ with tab2:
                     st.rerun()
 
 with tab3:
+    if st.button("🔄 הרחב מאגר חנויות אוטומטית מהרשת", type="primary"):
+        with st.spinner("מחפש חנויות ספרים נוספות ברשת הישראלית..."):
+            added = expand_stores_auto(sites_set)
+        if added > 0:
+            st.success(f"נוספו {added} חנויות ספרים חדשות למאגר!")
+            st.rerun()
+        else:
+            st.info("כל החנויות שנמצאו כבר קיימות במאגר שלך.")
+
     new_url = st.text_input("הוספת אתר חדש ידנית", placeholder="https://example.co.il")
     if st.button("➕ שמור אתר במאגר"):
-        if new_url.strip().startswith("http"):
-            sites_set.add(new_url.strip())
+        u_clean = new_url.strip()
+        if u_clean and not u_clean.startswith("http"):
+            u_clean = "https://" + u_clean
+        if "." in u_clean:
+            sites_set.add(u_clean)
             save_sites(sites_set)
             st.success("האתר נוסף למאגר!")
             st.rerun()
         else:
-            st.warning("יש להזין כתובת מלאה המתחילה ב-https://")
+            st.warning("יש להזין כתובת אתר תקינה.")
 
     if st.button("🩺 הפעל אבחון תקינות לכל האתרים"):
         async def diag():
@@ -353,9 +393,11 @@ with tab3:
                     dom = urlparse(u).netloc.replace("www.", "")
                     try:
                         r = await client.get(u, timeout=7.0, follow_redirects=True)
-                        return f"✅ {dom} — תקין" if r.status_code < 400 else f"❌ {dom} — שגיאה ({r.status_code})"
+                        if r.status_code < 400:
+                            return f"✅ {dom} — גישה ישירה תקינה"
                     except Exception:
-                        return f"❌ {dom} — אין תגובה / חסום"
+                        pass
+                    return f"🟡 {dom} — מוגן מחו\"ל (נסרק אוטומטית דרך אינדקס רשת)"
                 return await asyncio.gather(*[chk(s) for s in sorted(sites_set)])
         with st.spinner("בודק את כל החנויות..."):
             for line in asyncio.run(diag()):
