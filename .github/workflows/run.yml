@@ -1,0 +1,28 @@
+name: Book Stock Watcher 24/7
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Run Watcher
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASS: ${{ secrets.GMAIL_APP_PASS }}
+          TARGET_EMAIL: ${{ secrets.TARGET_EMAIL }}
+        run: python watcher.py
+      - name: Save Updated Lists
+        run: |
+          git config user.name "BookBot"
+          git config user.email "bot@github.com"
+          git add watchlist.json israel_book_stores.txt last_reminder.txt
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update stock" && git push)
