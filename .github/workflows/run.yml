@@ -21,6 +21,7 @@ jobs:
           TARGET_EMAIL: ${{ secrets.TARGET_EMAIL }}
         run: python watcher.py
       - name: Save Updated Lists
+        continue-on-error: true
         run: |
           git config user.name "BookBot"
           git config user.email "bot@github.com"
