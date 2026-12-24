@@ -19,11 +19,12 @@ jobs:
           GMAIL_USER: ${{ secrets.GMAIL_USER }}
           GMAIL_APP_PASS: ${{ secrets.GMAIL_APP_PASS }}
           TARGET_EMAIL: ${{ secrets.TARGET_EMAIL }}
+          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
         run: python watcher.py
       - name: Save Updated Lists
         continue-on-error: true
         run: |
           git config user.name "BookBot"
-          git config user.email "bot@github.com"
+          git config user.email "bot@https://github.com"
           git add watchlist.json israel_book_stores.txt last_reminder.txt
           git diff --quiet && git diff --staged --quiet || (git commit -m "Update stock" && git push)
