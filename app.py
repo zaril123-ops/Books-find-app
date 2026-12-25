@@ -355,7 +355,7 @@ with tab2:
 cur_off, tot_reg = load_geo_offset(), len(GEO_REGIONS)
 pct = min(100, int((cur_off / tot_reg) * 100))
 st.progress(pct / 100.0, text=f"התקדמות סריקה ארצית (ערים, קיבוצים ומושבים): {min(cur_off, tot_reg)} מתוך {tot_reg} ({pct}%)")
-    btn_label = "🔄 התחל סריקה ארצית" if pct == 0 else (f"▶️ המשך סריקה ({pct}% הושלמו - לחץ להמשך)" if pct < 100 else "🔄 הפעל סריקה ארצית מחדש (100% הושלמו)")
+btn_label = "🔄 התחל סריקה ארצית" if pct == 0 else (f"▶️ המשך סריקה ({pct}% הושלמו - לחץ להמשך)" if pct < 100 else "🔄 הפעל סריקה ארצית מחדש (100% הושלמו)")
     if st.button(btn_label, type="primary"):
             added, new_off, tot = expand_stores_batch(sites_set)
         st.info(f"הושלמו {new_off} מתוך {tot} אזורים ({min(100, int((new_off / tot) * 100))}%) — נוספו {added} חנויות.")
