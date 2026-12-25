@@ -200,7 +200,7 @@ async def scan_one(client, semaphore, base_url, query_text, book_name, author_na
                         if not any(b in low_body for b in BUY_SIGNALS) and "למכירה" not in body_text:
                             return None
                         price, cond = extract_price_and_details(soup)
-                        return {"status": "in", "price_num": price if price else 999999, "מחיר": f"{price} ₪" if price else "מחיר לבדיקה בדף", "חנות / אתר": domain_clean, "מצב / הערות": cond, "קישור": final_url}                        return {"status": "in", "price_num": price if price else 999999, "מחיר": f"{price} ₪" if price else "מחיר לבדיקה בדף", "חנות / אתר": domain_clean, "מצב / הערות": cond, "קישור": final_url}
+                        return {"status": "in", "price_num": price if price else 999999, "מחיר": f"{price} ₪" if price else "מחיר לבדיקה בדף", "חנות / אתר": domain_clean, "מצב / הערות": cond, "קישור": final_url}
             except Exception:
                 continue
         return {"status": "blocked", "domain": domain_clean} if blocked else None
