@@ -195,7 +195,7 @@ async def scan_one(client, semaphore, base_url, query_text, book_name, author_na
                             return None
                         has_buy_btn = any(b in low_body for b in BUY_SIGNALS)
                         
-                     if any(w in body_text for w in OUT_OF_STOCK):
+                        if any(w in body_text for w in OUT_OF_STOCK):
                             return None
                         if not any(b in low_body for b in BUY_SIGNALS) and "למכירה" not in body_text:
                             return None
