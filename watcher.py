@@ -254,6 +254,7 @@ async def main():
             item["known_offers"] = results
             if new_offers:
                 first_price = results[0]["מחיר"]
+                first_price = results[0]["מחיר"]
                 rows_html = "".join([f"<li>{'🆕 <b>חדש!</b>' if x['חנות / אתר'] not in prev_stores else '📌 קיים במלאי:'} <b>{x['מחיר']}</b> | {x['חנות / אתר']} ({x['מצב / הערות']}) — <a href='{x['קישור']}'>מעבר לעמוד הספר והרכישה</a></li>" for x in results])
                 html = f"<div dir='rtl' style='font-family:Arial,sans-serif;'><h3>🔔 מלאי חדש עבור: {q_text}</h3><ul>{rows_html}</ul><p><small>מצורפים קובצי הגיבוי העדכניים לשמירה ב-Drive.</small></p></div>"
                 send_email(f"🔔 מלאי חדש: {q_text} (החל מ-{first_price})", html, attach_backups=True)
