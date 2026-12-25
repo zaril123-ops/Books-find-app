@@ -363,7 +363,7 @@ with tab3:
         st.rerun()
     multi_urls = st.text_area("הוספת אתרים ידנית (הדבק שמות אתרים, אחד בכל שורה, ללא צורך ב-http)", placeholder="epilog.co.il\nrobinson.co.il")
     if st.button("➕ שמור אתרים במאגר"):
-         existing_norm = {normalize_domain_url(s) for s in sites_set}
+        existing_norm = {normalize_domain_url(s) for s in sites_set}
         added_manual = 0
         for l in [x.strip() for x in multi_urls.splitlines() if x.strip()]:
             norm_u = normalize_domain_url(l)
