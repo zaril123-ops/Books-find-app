@@ -164,47 +164,61 @@ def find_direct_product_link(soup, current_url, book_name, author_name):
             return full_u
     return None
 
+PROXY_URL = "https://" + "hidden-term-e5d4.zaril123" + ".workers.dev"
+PROXY_COUNT = 0
+
+async def fetch_with_fallback(client, target_url):
+    global PROXY_COUNT
+    try:
+        r = await client.get(target_url, timeout=5.0, follow_redirects=True)
+        if r.status_code < 400 and len(r.text) > 500:
+            return r
+    except Exception:
+        pass
+    if PROXY_COUNT < 99980:
+        PROXY_COUNT += 1
+        try:
+            r_p = await client.get(f"{PROXY_URL}/?url={quote(target_url, safe='')}", timeout=7.0, follow_redirects=True)
+            if r_p.status_code < 400 and len(r_p.text) > 500:
+                return r_p
+        except Exception:
+            pass
+    return None
+
 async def scan_one(client, semaphore, base_url, query_text, book_name, author_name):
     async with semaphore:
         domain_clean = urlparse(base_url).netloc.replace("www.", "")
+        if not domain_clean:
+            return None
         enc_utf8 = quote(query_text)
         blocked = True
         for url in [f"{base_url.rstrip('/')}/?s={enc_utf8}", f"{base_url.rstrip('/')}/search?q={enc_utf8}"]:
-            try:
-                resp = await client.get(url, timeout=6.0, follow_redirects=True)
-                if resp.status_code < 400 and len(resp.text) > 500:
-                    blocked = False
-                    soup = BeautifulSoup(resp.text, "html.parser")
-                    final_url = str(resp.url)
-                    if "?s=" in final_url or "search" in final_url:
-                        direct_u = find_direct_product_link(soup, final_url, book_name, author_name)
-                        if direct_u:
-                            try:
-                                r2 = await client.get(direct_u, timeout=6.0, follow_redirects=True)
-                                if r2.status_code < 400 and len(r2.text) > 500:
-                                    soup, final_url = BeautifulSoup(r2.text, "html.parser"), str(r2.url)
-                            except Exception:
-                                pass
-                    headings = " ".join(h.get_text(" ", strip=True) for h in soup.select("title, h1, h2, .product-title, .entry-title"))
-                    body_text = soup.get_text(" ", strip=True)
-                    low_body = body_text.lower()
-                    if any(ex in low_body for ex in NON_PHYSICAL_EXCLUDE):
+            resp = await fetch_with_fallback(client, url)
+            if resp is not None:
+                blocked = False
+                soup = BeautifulSoup(resp.text, "html.parser")
+                final_url = url
+                if "?s=" in final_url or "search" in final_url:
+                    direct_u = find_direct_product_link(soup, final_url, book_name, author_name)
+                    if direct_u:
+                        r2 = await fetch_with_fallback(client, direct_u)
+                        if r2 is not None:
+                            soup, final_url = BeautifulSoup(r2.text, "html.parser"), direct_u
+                headings = " ".join(h.get_text(" ", strip=True) for h in soup.select("title, h1, h2, .product-title, .entry-title"))
+                body_text = soup.get_text(" ", strip=True)
+                low_body = body_text.lower()
+                if any(ex in low_body for ex in NON_PHYSICAL_EXCLUDE):
+                    return None
+                if check_strict_title_match(book_name, author_name, headings, body_text):
+                    if "simania.co.il" in domain_clean and "למכירה" not in body_text:
                         return None
-                    if check_strict_title_match(book_name, author_name, headings, body_text):
-                        if "simania.co.il" in domain_clean and "למכירה" not in body_text:
-                            return None
-                        has_buy_btn = any(b in low_body for b in BUY_SIGNALS)
-                        
-                        if any(w in body_text for w in OUT_OF_STOCK):
-                            return None
-                        if not any(b in low_body for b in BUY_SIGNALS) and "למכירה" not in body_text:
-                            return None
-                        price, cond = extract_price_and_details(soup)
-                        return {"status": "in", "price_num": price if price else 999999, "מחיר": f"{price} ₪" if price else "מחיר לבדיקה בדף", "חנות / אתר": domain_clean, "מצב / הערות": cond, "קישור": final_url}
-            except Exception:
-                continue
+                    if any(w in body_text for w in OUT_OF_STOCK):
+                        return None
+                    if not any(b in low_body for b in BUY_SIGNALS) and "למכירה" not in body_text:
+                        return None
+                    price, cond = extract_price_and_details(soup)
+                    return {"status": "in", "price_num": price if price else 999999, "מחיר": f"{price} ₪" if price else "מחיר לבדיקה בדף", "חנות / אתר": domain_clean, "מצב / הערות": cond, "קישור": final_url}
         return {"status": "blocked", "domain": domain_clean} if blocked else None
-
 async def main():
     check_55_day_reminder()
     if not os.path.exists(WATCHLIST_FILE) or not os.path.exists(SITES_FILE):
