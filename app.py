@@ -211,7 +211,7 @@ def extract_price_and_details(soup_or_text):
     if any(w in text for w in SUMMARY_WARNINGS):
         cond_str += " (⚠️ ייתכן תקציר/חוברת)"
     return (min(valid_prices) if valid_prices else None), cond_str
-    def find_direct_product_link(soup, current_url, book_name, author_name):
+def find_direct_product_link(soup, current_url, book_name, author_name):
     words = [w for w in normalize_hebrew(book_name or author_name).split() if len(w) > 2]
     if not words:
         return None
@@ -266,7 +266,7 @@ async def scan_one_site(client, semaphore, base_url, query_text, book_name, auth
             except Exception:
                 continue
         return {"status": "blocked", "domain": domain_clean} if blocked_or_failed else None
-        async def run_full_search(book_name, author_name, sites_set):
+async def run_full_search(book_name, author_name, sites_set):
     query_text = f"{book_name} {author_name}".strip()
     in_stock, out_stock, blocked_domains = [], [], []
     checked_norm = {normalize_domain_url(s) for s in sites_set}
