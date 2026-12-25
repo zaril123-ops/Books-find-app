@@ -102,7 +102,7 @@ def check_55_day_reminder():
         <p><small>מצורפים למייל זה קובצי הגיבוי העדכניים של החנויות והמעקב שלך.</small></p></div>"""
         send_email("⏰ תזכורת (55 יום): לחץ לאישור המשך מעקב ספרים 24/7", html, attach_backups=True)
         save_file_via_api(REMINDER_FILE, now.isoformat(), "Update 55-day reminder timestamp")
-        def normalize_hebrew(text):
+def normalize_hebrew(text):
     text = re.sub(r'[^\w\s]', ' ', text)
     return " ".join(text.replace('יי', 'י').replace('וו', 'ו').split())
 
