@@ -33,7 +33,7 @@ SITES_FILE = "israel_book_stores.txt"
 WATCHLIST_FILE = "watchlist.json"
 REMINDER_FILE = "last_reminder.txt"
 
-OUT_OF_STOCK = ["אזל", "לא זמין", "צוד לי", "מלאי אזל", "לא נמצאו מוצרים", "אין תוצאות", "נמכר", "אין עותקים למכירה", "עדכנו אותי", "לא במלאי"]
+OUT_OF_STOCK = ["אזל המלאי", "אזל", "לא זמין", "צוד לי", "מלאי אזל", "לא נמצאו מוצרים", "אין תוצאות", "נמכר", "אין עותקים למכירה", "עדכנו אותי", "לא במלאי"]
 BUY_SIGNALS = ["הוספה לסל", "הוסף לסל", "הוספה לעגלה", "הוסף לעגלה", "לרכישה", "קנה עכשיו", "add to cart", "add-to-cart"]
 NON_PHYSICAL_EXCLUDE = ["ספר דיגיטלי", "ספר קולי", "קובץ pdf", "לקריאה באפליקציית עברית", "סימנייה בלבד", "פוסטר בלבד"]
 SUMMARY_WARNINGS = ["תקציר", "סיכום לבגרות", "חוברת עבודה", "מדריך למידה", "כריכה בלבד"]
@@ -103,9 +103,10 @@ def check_55_day_reminder():
         send_email("⏰ תזכורת (55 יום): לחץ לאישור המשך מעקב ספרים 24/7", html, attach_backups=True)
         save_file_via_api(REMINDER_FILE, now.isoformat(), "Update 55-day reminder timestamp")
 def normalize_hebrew(text):
-    text = re.sub(r'[^\w\s]', ' ', text)
-    return " ".join(text.replace('יי', 'י').replace('וו', 'ו').split())
-
+    text = re.sub(r'[^\w\s]', ' ', text).replace('יי', 'י').replace('וו', 'ו')
+    words = [w[1:] if len(w) > 3 and w.startswith('ה') else w for w in text.split()]
+    return " ".join(words)
+    
 def check_strict_title_match(book_name, author_name, title_text, body_text):
     norm_title, norm_body = normalize_hebrew(title_text), normalize_hebrew(body_text)
     if book_name:
@@ -193,10 +194,13 @@ async def scan_one(client, semaphore, base_url, query_text, book_name, author_na
                         if "simania.co.il" in domain_clean and "למכירה" not in body_text:
                             return None
                         has_buy_btn = any(b in low_body for b in BUY_SIGNALS)
-                        if (any(w in body_text for w in OUT_OF_STOCK) and not has_buy_btn) or (not has_buy_btn and "למכירה" not in body_text):
+                        
+                     if any(w in body_text for w in OUT_OF_STOCK):
+                            return None
+                        if not any(b in low_body for b in BUY_SIGNALS) and "למכירה" not in body_text:
                             return None
                         price, cond = extract_price_and_details(soup)
-                        return {"status": "in", "price_num": price if price else 999999, "מחיר": f"{price} ₪" if price else "מחיר לבדיקה בדף", "חנות / אתר": domain_clean, "מצב / הערות": cond, "קישור": final_url}
+                        return {"status": "in", "price_num": price if price else 999999, "מחיר": f"{price} ₪" if price else "מחיר לבדיקה בדף", "חנות / אתר": domain_clean, "מצב / הערות": cond, "קישור": final_url}                        return {"status": "in", "price_num": price if price else 999999, "מחיר": f"{price} ₪" if price else "מחיר לבדיקה בדף", "חנות / אתר": domain_clean, "מצב / הערות": cond, "קישור": final_url}
             except Exception:
                 continue
         return {"status": "blocked", "domain": domain_clean} if blocked else None
@@ -221,11 +225,14 @@ async def main():
             results = [r for r in raw_res if r.get("status") == "in"]
             blocked = [r["domain"] for r in raw_res if r.get("status") == "blocked"]
             found_urls = {x["קישור"] for x in results}
-            core_term = f'"{book.strip()}"' if book.strip() else f'"{author.strip()}"'
-            queries = [f'{core_term} {author} (למכירה OR מחיר OR "יד שנייה" OR משומש OR ₪)'.strip()] + [f'site:{bd} {core_term}' for bd in blocked[:25]]
+            core_term = (book or author).strip()
+            queries = [f'"{core_term}" {author} (למכירה OR מחיר OR "יד שנייה" OR משומש OR ₪)'.strip()]
+            for i in range(0, min(len(blocked), 30), 5):
+                grp = " OR ".join([f"site:{d}" for d in blocked[i:i+5]])
+                queries.append(f'({grp}) {core_term}')
             for sq in queries:
                 try:
-                    for hit in DDGS().text(sq, region="il-he", max_results=5):
+                    for hit in DDGS().text(sq, region="il-he", max_results=6):
                         link, t_part = hit.get("href", ""), hit.get("title", "")
                         snip = f"{t_part} {hit.get('body', '')}"
                         if not link or link in found_urls or any(ex in snip.lower() for ex in NON_PHYSICAL_EXCLUDE):
@@ -239,15 +246,17 @@ async def main():
                 except Exception:
                     continue
             results.sort(key=lambda x: x["price_num"])
-            prev_urls = {x["קישור"] for x in item.get("known_offers", [])}
-            new_offers = [x for x in results if x["קישור"] not in prev_urls]
-            if len(results) != len(prev_urls) or new_offers:
+            prev_stores = {x["חנות / אתר"] for x in item.get("known_offers", [])}
+            curr_stores = {x["חנות / אתר"] for x in results}
+            new_offers = [x for x in results if x["חנות / אתר"] not in prev_stores]
+            if curr_stores != prev_stores:
                 changed_wl = True
             item["known_offers"] = results
             if new_offers:
-                rows_html = "".join([f"<li>{'🆕 <b>חדש!</b>' if x['קישור'] not in prev_urls else '📌 זמין:'} <b>{x['מחיר']}</b> | {x['חנות / אתר']} ({x['מצב / הערות']}) — <a href='{x['קישור']}'>מעבר לעמוד הספר והרכישה</a></li>" for x in results])
+                first_price = results[0]["מחיר"]
+                rows_html = "".join([f"<li>{'🆕 <b>חדש!</b>' if x['חנות / אתר'] not in prev_stores else '📌 קיים במלאי:'} <b>{x['מחיר']}</b> | {x['חנות / אתר']} ({x['מצב / הערות']}) — <a href='{x['קישור']}'>מעבר לעמוד הספר והרכישה</a></li>" for x in results])
                 html = f"<div dir='rtl' style='font-family:Arial,sans-serif;'><h3>🔔 מלאי חדש עבור: {q_text}</h3><ul>{rows_html}</ul><p><small>מצורפים קובצי הגיבוי העדכניים לשמירה ב-Drive.</small></p></div>"
-                send_email(f"🔔 מלאי חדש: {q_text} ({results[0]['מחיר']})", html, attach_backups=True)
+                send_email(f"🔔 מלאי חדש: {q_text} (החל מ-{first_price})", html, attach_backups=True)
     if changed_wl:
         save_file_via_api(WATCHLIST_FILE, json.dumps(watchlist, ensure_ascii=False, indent=2), "Update watchlist stock")
 
