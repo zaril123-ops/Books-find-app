@@ -227,27 +227,25 @@ def find_direct_product_link(soup, current_url, book_name, author_name):
         if all(w in normalize_hebrew(f"{a.get_text(' ', strip=True)} {a.get('title', '')}") for w in words):
             return full_u
     return None
-async def search_sitemap_for_domain(client, base_url, book_name, author_name):
-    words = [w for w in normalize_hebrew(book_name or author_name).split() if len(w) > 2]
-    if not words:
-        return None
-    dom = urlparse(base_url).netloc.replace("www.", "")
-    for sm in [f"{base_url}/sitemap.xml", f"{base_url}/product-sitemap.xml", f"{base_url}/sitemap_products_1.xml"]:
+PROXY_URL = "https://" + "hidden-term-e5d4.zaril123" + ".workers.dev"
+PROXY_COUNT = 0
+
+async def fetch_with_fallback(client, target_url):
+    global PROXY_COUNT
+    try:
+        r = await client.get(target_url, timeout=5.0, follow_redirects=True)
+        if r.status_code < 400 and len(r.text) > 500:
+            return r
+    except Exception:
+        pass
+    if PROXY_COUNT < 99980:
+        PROXY_COUNT += 1
         try:
-            r = await client.get(sm, timeout=4.0, follow_redirects=True)
-            if r.status_code == 200 and "<loc>" in r.text:
-                locs = re.findall(r'<loc>(.*?)</loc>', r.text)
-                for loc in locs:
-                    if loc.endswith(".xml") and ("product" in loc or "post" in loc or "item" in loc):
-                        r_sub = await client.get(loc, timeout=4.0, follow_redirects=True)
-                        if r_sub.status_code == 200:
-                            locs.extend(re.findall(r'<loc>(.*?)</loc>', r_sub.text))
-                        break
-                for u in locs:
-                    if all(w in normalize_hebrew(requests.utils.unquote(u)) for w in words):
-                        return {"status": "in", "price_num": 999999, "מחיר": "מחיר לבדיקה בדף", "חנות / אתר": dom, "מצב / הערות": "אותר דרך מפת אתר", "קישור": u}
+            r_p = await client.get(f"{PROXY_URL}/?url={quote(target_url, safe='')}", timeout=7.0, follow_redirects=True)
+            if r_p.status_code < 400 and len(r_p.text) > 500:
+                return r_p
         except Exception:
-            continue
+            pass
     return None
 
 async def scan_one_site(client, semaphore, base_url, query_text, book_name, author_name):
@@ -258,41 +256,32 @@ async def scan_one_site(client, semaphore, base_url, query_text, book_name, auth
         enc_utf8 = quote(query_text)
         blocked_or_failed = True
         for url in [f"{base_url.rstrip('/')}/?s={enc_utf8}", f"{base_url.rstrip('/')}/search?q={enc_utf8}"]:
-            try:
-                resp = await client.get(url, timeout=5.0, follow_redirects=True)
-                if resp.status_code < 400 and len(resp.text) > 500:
-                    blocked_or_failed = False
-                    soup = BeautifulSoup(resp.text, "html.parser")
-                    final_url = str(resp.url)
-                    if "?s=" in final_url or "search" in final_url:
-                        direct_u = find_direct_product_link(soup, final_url, book_name, author_name)
-                        if direct_u:
-                            try:
-                                r2 = await client.get(direct_u, timeout=5.0, follow_redirects=True)
-                                if r2.status_code < 400 and len(r2.text) > 500:
-                                    soup, final_url = BeautifulSoup(r2.text, "html.parser"), str(r2.url)
-                            except Exception:
-                                pass
-                    headings = " ".join(h.get_text(" ", strip=True) for h in soup.select("title, h1, h2, .product-title, .entry-title"))
-                    body_text = soup.get_text(" ", strip=True)
-                    low_body = body_text.lower()
-                    if any(ex in low_body for ex in NON_PHYSICAL_EXCLUDE):
+            resp = await fetch_with_fallback(client, url)
+            if resp is not None:
+                blocked_or_failed = False
+                soup = BeautifulSoup(resp.text, "html.parser")
+                final_url = url
+                if "?s=" in final_url or "search" in final_url:
+                    direct_u = find_direct_product_link(soup, final_url, book_name, author_name)
+                    if direct_u:
+                        r2 = await fetch_with_fallback(client, direct_u)
+                        if r2 is not None:
+                            soup, final_url = BeautifulSoup(r2.text, "html.parser"), direct_u
+                headings = " ".join(h.get_text(" ", strip=True) for h in soup.select("title, h1, h2, .product-title, .entry-title"))
+                body_text = soup.get_text(" ", strip=True)
+                low_body = body_text.lower()
+                if any(ex in low_body for ex in NON_PHYSICAL_EXCLUDE):
+                    return None
+                if check_strict_title_match(book_name, author_name, headings, body_text):
+                    if "simania.co.il" in domain_clean and "למכירה" not in body_text:
                         return None
-                    if check_strict_title_match(book_name, author_name, headings, body_text):
-                        if "simania.co.il" in domain_clean and "למכירה" not in body_text:
-                            return None
-                        if any(w in body_text for w in OUT_OF_STOCK):
-                            return {"status": "out", "site": domain_clean}
-                        if not any(b in low_body for b in BUY_SIGNALS) and "למכירה" not in body_text:
-                            return {"status": "out", "site": domain_clean}
-                        price, cond = extract_price_and_details(soup)
-                        return {"status": "in", "price_num": price if price else 999999, "מחיר": f"{price} ₪" if price else "מחיר לבדיקה בדף", "חנות / אתר": domain_clean, "מצב / הערות": cond, "קישור": final_url}
-            except Exception:
-                continue
+                    if any(w in body_text for w in OUT_OF_STOCK):
+                        return {"status": "out", "site": domain_clean}
+                    if not any(b in low_body for b in BUY_SIGNALS) and "למכירה" not in body_text:
+                        return {"status": "out", "site": domain_clean}
+                    price, cond = extract_price_and_details(soup)
+                    return {"status": "in", "price_num": price if price else 999999, "מחיר": f"{price} ₪" if price else "מחיר לבדיקה בדף", "חנות / אתר": domain_clean, "מצב / הערות": cond, "קישור": final_url}
         if blocked_or_failed:
-            sm_hit = await search_sitemap_for_domain(client, base_url, book_name, author_name)
-            if sm_hit:
-                return sm_hit
             return {"status": "blocked", "domain": domain_clean}
         return None
 async def run_full_search(book_name, author_name, sites_set):
