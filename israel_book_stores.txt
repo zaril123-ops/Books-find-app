@@ -43,6 +43,7 @@ https://hakibbutz-hameuchad.co.il
 https://halperbooks.com
 https://hamila-haachrona.co.il
 https://hod-ami.co.il
+https://il.revieweuro.com
 https://indiebook.co.il
 https://intellectbooks.co.il
 https://itamar-books.co.il
@@ -71,6 +72,8 @@ https://modiinapp.com
 https://nbbooks.co.il
 https://negevbooks.co.il
 https://neta-books.co.il
+https://nhn.co.il
+https://obook.co.il
 https://openinghours.co.il
 https://opus.co.il
 https://or-am.co.il
@@ -95,10 +98,12 @@ https://sivankoret.co.il
 https://steimatzky-used.co.il
 https://steimatzky.co.il
 https://t.co.il
+https://textoora.co
 https://thelastwordbooks.com
 https://tlv-books.co.il
 https://tolaat.com
 https://tomerbooks.co.il
+https://tour.ktv.org.il
 https://tzomet-sfarim.co.il
 https://writersblockg.com
 https://xargol.co.il
