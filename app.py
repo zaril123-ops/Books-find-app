@@ -351,18 +351,19 @@ with tab2:
             if offers_list:
                 with st.expander(f"🔍 הצג חנויות זמינות עבור {label_title}"):
                     render_cards(offers_list)
-
-cur_off, tot_reg = load_geo_offset(), len(GEO_REGIONS)
-pct = min(100, int((cur_off / tot_reg) * 100))
-st.progress(pct / 100.0, text=f"התקדמות סריקה ארצית (ערים, קיבוצים ומושבים): {min(cur_off, tot_reg)} מתוך {tot_reg} ({pct}%)")
-btn_label = "🔄 התחל סריקה ארצית" if pct == 0 else (f"▶️ המשך סריקה ({pct}% הושלמו - לחץ להמשך)" if pct < 100 else "🔄 הפעל סריקה ארצית מחדש (100% הושלמו)")
+with tab3:
+    cur_off, tot_reg = load_geo_offset(), len(GEO_REGIONS)
+    pct = min(100, int((cur_off / tot_reg) * 100))
+    st.progress(pct / 100.0, text=f"התקדמות סריקה ארצית (ערים, קיבוצים ומושבים): {min(cur_off, tot_reg)} מתוך {tot_reg} ({pct}%)")
+    btn_label = "🔄 התחל סריקה ארצית" if pct == 0 else (f"▶️ המשך סריקה ({pct}% הושלמו - לחץ להמשך)" if pct < 100 else "🔄 הפעל סריקה ארצית מחדש (100% הושלמו)")
     if st.button(btn_label, type="primary"):
+        with st.spinner("סורק אזורים, קיבוצים ומושבים בישראל..."):
             added, new_off, tot = expand_stores_batch(sites_set)
         st.info(f"הושלמו {new_off} מתוך {tot} אזורים ({min(100, int((new_off / tot) * 100))}%) — נוספו {added} חנויות.")
         st.rerun()
     multi_urls = st.text_area("הוספת אתרים ידנית (הדבק שמות אתרים, אחד בכל שורה, ללא צורך ב-http)", placeholder="epilog.co.il\nrobinson.co.il")
     if st.button("➕ שמור אתרים במאגר"):
-        existing_norm = {normalize_domain_url(s) for s in sites_set}
+         existing_norm = {normalize_domain_url(s) for s in sites_set}
         added_manual = 0
         for l in [x.strip() for x in multi_urls.splitlines() if x.strip()]:
             norm_u = normalize_domain_url(l)
