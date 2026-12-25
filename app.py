@@ -105,7 +105,7 @@ def trigger_github_watcher():
         return False, f"שגיאה בהפעלה ({r.status_code}): {r.text}"
     except Exception as e:
         return False, f"שגיאת תקשורת: {e}"
-        def load_sites():
+def load_sites():
         existing, seed = set(), set()
     for fname, target in [(SITES_FILE, existing), (SEED_FILE, seed)]:
         if os.path.exists(fname):
