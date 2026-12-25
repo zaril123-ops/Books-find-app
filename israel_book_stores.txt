@@ -36,6 +36,7 @@ https://findabook.co.il
 https://focus.co.il
 https://freepost.co.il
 https://galilbooks.co.il
+https://getsefer.co.il
 https://goldmundbooks.com
 https://greenbrothers.co.il
 https://haifa-books.co.il
@@ -92,6 +93,7 @@ https://sefer-li.co.il
 https://sefer-ve-sefel.co.il
 https://sifrey-madi.co.il
 https://sifriat-hillel.co.il
+https://siman-kria.co.il
 https://simania.co.il
 https://sipurpashut.com
 https://sivankoret.co.il
@@ -111,3 +113,6 @@ https://yad2.co.il
 https://yad2books.co.il
 https://ybook.co.il
 https://yedioth-books.co.il
+https://yellowpages-he.cybo.com
+https://zips.co.il
+https://zolstock.co.il
